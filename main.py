@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import os
 import re
+import sys
 from typing import Any
 from urllib.parse import urlparse
 
@@ -128,10 +129,13 @@ def carregar_configuracao() -> ConfiguracaoLLM:
 
 
 def capturar_entrada() -> str:
-    """Captura um trecho jurídico multilinha informado pelo usuário no terminal."""
-    print("=== Tradutor de Juridiquês (Versão Intermediária) ===")
-    print("Cole o trecho ou cláusula do contrato abaixo.")
-    print("Pressione Enter em uma linha vazia para enviar:\n")
+    """Captura um trecho jurídico multilinha informado pelo usuário."""
+    if sys.stdin.isatty():
+        print("=== Tradutor de Juridiquês (Versão Intermediária) ===")
+        print(
+            "Cole o trecho ou cláusula do contrato abaixo "
+            "(pressione Enter em uma linha vazia para enviar):\n"
+        )
 
     linhas = []
     while True:
@@ -290,13 +294,18 @@ def tratar_resposta(resposta: requests.Response, config: ConfiguracaoLLM) -> str
     return traducao
 
 
-def apresentar_resultado(traducao: str) -> None:
-    """Exibe o resumo estruturado em card visual com o aviso legal obrigatório."""
+def apresentar_resultado(texto_juridico: str, traducao: str) -> None:
+    """Exibe trecho analisado, resumo estruturado e aviso legal em card único."""
+    prefixo = "\n" if sys.stdin.isatty() else ""
     borda_dupla = "=" * 64
     borda_simples = "-" * 64
-    print(f"\n{borda_dupla}")
-    print("  TRADUTOR DE JURIDIQUÊS — RESUMO SIMPLIFICADO")
+    print(f"{prefixo}{borda_dupla}")
+    print("  TRADUTOR DE JURIDIQUÊS — VERSÃO INTERMEDIÁRIA")
+    print(borda_dupla)
+    print("Trecho analisado:")
+    print(texto_juridico.strip())
     print(borda_simples)
+    print("Resumo simplificado:")
     for linha in traducao.splitlines():
         print(f"• {linha}")
     print(borda_simples)
@@ -306,24 +315,28 @@ def apresentar_resultado(traducao: str) -> None:
 
 def main() -> int:
     """Orquestra o fluxo principal da aplicação CLI."""
+    prefixo = "\n" if sys.stdin.isatty() else ""
     try:
         config = carregar_configuracao()
         texto_juridico = capturar_entrada()
         url, headers, payload = preparar_solicitacao(config, texto_juridico)
 
-        print("\nTraduzindo trecho...")
+        print(f"{prefixo}Traduzindo trecho...")
         resposta = chamar_modelo(url, headers, payload, config.verify_ssl)
         traducao = tratar_resposta(resposta, config)
-        apresentar_resultado(traducao)
+        apresentar_resultado(texto_juridico, traducao)
         return 0
     except ErroAplicacao as erro:
-        print(f"\n{erro}")
+        print(f"{prefixo}{erro}")
         return 1
     except KeyboardInterrupt:
-        print("\nOperação cancelada pelo usuário.")
+        print(f"{prefixo}Operação cancelada pelo usuário.")
         return 130
     except Exception:
-        print("\nErro inesperado ao executar a aplicação. Verifique sua configuração e tente novamente.")
+        print(
+            f"{prefixo}Erro inesperado ao executar a aplicação. "
+            "Verifique sua configuração e tente novamente."
+        )
         return 1
 
 
