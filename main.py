@@ -173,21 +173,110 @@ def chamar_modelo(
     payload: dict[str, Any],
     verify_ssl: bool,
 ) -> requests.Response:
-    """Envia a requisição POST ao servidor Ollama e retorna a resposta HTTP."""
-    return requests.post(
-        url,
-        headers=headers,
-        json=payload,
-        verify=verify_ssl,
-        timeout=TIMEOUT_PADRAO_SEGUNDOS,
-    )
+    """Envia a requisição POST ao servidor Ollama tratando falhas de transporte."""
+    try:
+        return requests.post(
+            url,
+            headers=headers,
+            json=payload,
+            verify=verify_ssl,
+            timeout=TIMEOUT_PADRAO_SEGUNDOS,
+        )
+    except requests.exceptions.Timeout as erro:
+        raise ErroComunicacao(
+            f"Tempo limite excedido ({TIMEOUT_PADRAO_SEGUNDOS}s) ao aguardar resposta do servidor LLM. "
+            "O modelo pode estar em carregamento inicial; tente novamente em instantes."
+        ) from erro
+    except requests.exceptions.SSLError as erro:
+        raise ErroComunicacao(
+            "Falha na verificação do certificado SSL ao conectar ao servidor LLM. "
+            "Se o servidor usar certificado autogerado, defina LLM_VERIFY_SSL=false no .env."
+        ) from erro
+    except requests.exceptions.ConnectionError as erro:
+        raise ErroComunicacao(
+            "Não foi possível conectar ao servidor LLM. Verifique se o serviço está ativo, "
+            "se OLLAMA_HOST está correto e se a aplicação está na rede esperada (ex.: llm-network)."
+        ) from erro
+    except requests.exceptions.RequestException as erro:
+        raise ErroComunicacao(
+            "Falha de comunicação ao enviar a solicitação para o servidor LLM."
+        ) from erro
 
 
-def tratar_resposta(resposta: requests.Response) -> str:
-    """Valida o retorno da API e extrai o texto traduzido pelo modelo."""
-    resposta.raise_for_status()
-    dados = resposta.json()
-    return dados["message"]["content"].strip()
+def _extrair_erro_http(resposta: requests.Response) -> str:
+    """Extrai mensagem textual segura do campo 'error' de uma resposta HTTP."""
+    try:
+        dados_erro = resposta.json()
+    except ValueError:
+        return ""
+
+    if isinstance(dados_erro, dict):
+        erro = dados_erro.get("error")
+        if isinstance(erro, str):
+            return erro.strip()
+    return ""
+
+
+def tratar_resposta(resposta: requests.Response, config: ConfiguracaoLLM) -> str:
+    """Valida status HTTP e payload JSON da API e retorna o texto traduzido."""
+    status = resposta.status_code
+    if status >= 400:
+        detalhe = _extrair_erro_http(resposta)
+        if status in (401, 403):
+            raise ErroAutenticacao(
+                f"Falha de autenticação (HTTP {status}): credencial ausente, inválida ou sem "
+                "permissão no servidor LLM. Verifique LLM_API_KEY."
+            )
+        if status == 404:
+            detalhe_lower = detalhe.lower()
+            if "model" in detalhe_lower and "not found" in detalhe_lower:
+                raise ErroComunicacao(
+                    f"Modelo '{config.model}' não encontrado no servidor Ollama ({detalhe}). "
+                    "Confira a tag exata em OLLAMA_MODEL (ex.: qwen3.5:9b-q4_K_M)."
+                )
+            raise ErroComunicacao(
+                f"Endpoint /api/chat não encontrado em '{config.host}' (HTTP 404). "
+                "Verifique o valor de OLLAMA_HOST."
+            )
+        if status in (502, 503):
+            raise ErroComunicacao(
+                f"Serviço LLM temporariamente indisponível (HTTP {status}). "
+                "No ambiente institucional, o servidor pode levar de 1 a 2 minutos após iniciar o container."
+            )
+        if status == 504:
+            raise ErroComunicacao(
+                "Gateway Timeout (HTTP 504): o servidor LLM demorou além do esperado para responder "
+                "(comum no carregamento inicial do modelo). Tente novamente em instantes."
+            )
+        sufixo = f" ({detalhe})" if detalhe else ""
+        raise ErroComunicacao(
+            f"O servidor LLM retornou erro HTTP {status}{sufixo}."
+        )
+
+    try:
+        dados = resposta.json()
+    except ValueError as erro:
+        raise ErroRespostaInvalida(
+            "Resposta inválida do servidor LLM: o retorno não está em formato JSON válido."
+        ) from erro
+
+    if not isinstance(dados, dict) or not isinstance(dados.get("message"), dict):
+        raise ErroRespostaInvalida(
+            "Resposta inesperada do servidor LLM: campo 'message' ausente ou inválido."
+        )
+
+    conteudo = dados["message"].get("content")
+    if not isinstance(conteudo, str):
+        raise ErroRespostaInvalida(
+            "Resposta inesperada do servidor LLM: campo 'message.content' ausente ou inválido."
+        )
+
+    traducao = conteudo.strip()
+    if not traducao:
+        raise ErroRespostaInvalida(
+            "O servidor LLM retornou uma resposta vazia. Tente novamente ou revise o trecho enviado."
+        )
+    return traducao
 
 
 def apresentar_resultado(traducao: str) -> None:
@@ -206,7 +295,7 @@ def main() -> int:
 
         print("\nTraduzindo trecho...")
         resposta = chamar_modelo(url, headers, payload, config.verify_ssl)
-        traducao = tratar_resposta(resposta)
+        traducao = tratar_resposta(resposta, config)
         apresentar_resultado(traducao)
         return 0
     except ErroAplicacao as erro:
@@ -215,6 +304,9 @@ def main() -> int:
     except KeyboardInterrupt:
         print("\nOperação cancelada pelo usuário.")
         return 130
+    except Exception:
+        print("\nErro inesperado ao executar a aplicação. Verifique sua configuração e tente novamente.")
+        return 1
 
 
 if __name__ == "__main__":
