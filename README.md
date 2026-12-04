@@ -132,8 +132,12 @@ CLÁUSULA 8ª — DA RESCISÃO ANTECIPADA: O CONTRATANTE poderá resilir unilate
 
 ```text
 ================================================================
-  TRADUTOR DE JURIDIQUÊS — RESUMO SIMPLIFICADO
+  TRADUTOR DE JURIDIQUÊS — VERSÃO INTERMEDIÁRIA
+================================================================
+Trecho analisado:
+CLÁUSULA 8ª — DA RESCISÃO ANTECIPADA: O CONTRATANTE poderá resilir unilateralmente o presente instrumento mediante comunicação prévia por escrito com antecedência mínima de 30 (trinta) dias, ficando sujeito à multa compensatória equivalente a 20% (vinte por cento) do saldo remanescente das parcelas vincendas.
 ----------------------------------------------------------------
+Resumo simplificado:
 • Na prática: Você pode cancelar o contrato por conta própria antes do prazo final.
 • Condições e custos: É obrigatório avisar por escrito com 30 dias de antecedência e pagar multa de 20% sobre as parcelas restantes.
 • Ponto de atenção: O cancelamento antecipado gera uma multa proporcional a todo o saldo que ainda falta pagar.
