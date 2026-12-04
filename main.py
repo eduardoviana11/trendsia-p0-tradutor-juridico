@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import os
 from typing import Any
+from urllib.parse import urlparse
 
 import requests
 import urllib3
@@ -29,6 +30,30 @@ AVISO_LEGAL = (
 TIMEOUT_PADRAO_SEGUNDOS = 180
 
 
+class ErroAplicacao(Exception):
+    """Erro base da aplicação exibido de forma amigável ao usuário."""
+
+
+class ErroConfiguracao(ErroAplicacao):
+    """Configuração obrigatória ausente ou com formato inválido."""
+
+
+class ErroEntrada(ErroAplicacao):
+    """Entrada textual ausente ou inválida informada pelo usuário."""
+
+
+class ErroAutenticacao(ErroAplicacao):
+    """Credencial ausente, inválida ou rejeitada pelo servidor."""
+
+
+class ErroComunicacao(ErroAplicacao):
+    """Falha de rede, SSL, timeout ou indisponibilidade do serviço LLM."""
+
+
+class ErroRespostaInvalida(ErroAplicacao):
+    """Resposta do servidor LLM fora do formato esperado ou vazia."""
+
+
 @dataclass(frozen=True)
 class ConfiguracaoLLM:
     """Agrupa as configurações necessárias para acessar o servidor LLM."""
@@ -40,15 +65,50 @@ class ConfiguracaoLLM:
     require_auth: bool
 
 
+def _ler_booleano_env(nome: str, padrao: str) -> bool:
+    """Lê uma variável booleana ('true'/'false') com validação explícita."""
+    valor_bruto = os.getenv(nome)
+    valor = (padrao if valor_bruto is None or not valor_bruto.strip() else valor_bruto).strip().lower()
+    if valor not in ("true", "false"):
+        raise ErroConfiguracao(
+            f"Configuração inválida: {nome} deve ser 'true' ou 'false' (recebido: '{valor_bruto.strip()}')."
+        )
+    return valor == "true"
+
+
 def carregar_configuracao() -> ConfiguracaoLLM:
-    """Carrega variáveis de ambiente e configura a política de verificação SSL."""
+    """Carrega e valida variáveis de ambiente e configura a política SSL."""
     load_dotenv()
 
-    host = os.getenv("OLLAMA_HOST", "http://localhost:11434").strip().rstrip("/")
-    model = os.getenv("OLLAMA_MODEL", "qwen3.5:9b-q4_K_M").strip()
-    verify_ssl = os.getenv("LLM_VERIFY_SSL", "true").strip().lower() == "true"
-    require_auth = os.getenv("LLM_REQUIRE_AUTH", "false").strip().lower() == "true"
+    host = os.getenv("OLLAMA_HOST", "").strip().rstrip("/")
+    if not host:
+        raise ErroConfiguracao(
+            "Configuração ausente: defina OLLAMA_HOST no arquivo .env "
+            "(consulte o modelo em .env.example)."
+        )
+
+    parsed = urlparse(host)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ErroConfiguracao(
+            "Configuração inválida: OLLAMA_HOST deve ser uma URL HTTP ou HTTPS válida "
+            "(ex.: http://localhost:11434)."
+        )
+
+    model = os.getenv("OLLAMA_MODEL", "").strip()
+    if not model:
+        raise ErroConfiguracao(
+            "Configuração ausente: defina OLLAMA_MODEL no arquivo .env "
+            "(ex.: qwen3.5:9b-q4_K_M)."
+        )
+
+    verify_ssl = _ler_booleano_env("LLM_VERIFY_SSL", "true")
+    require_auth = _ler_booleano_env("LLM_REQUIRE_AUTH", "false")
     api_key = os.getenv("LLM_API_KEY", "").strip()
+
+    if require_auth and not api_key:
+        raise ErroAutenticacao(
+            "Credencial obrigatória ausente. Configure LLM_API_KEY no arquivo .env."
+        )
 
     # Suprime avisos apenas quando o servidor usa certificado SSL autogerado.
     if not verify_ssl:
@@ -79,7 +139,12 @@ def capturar_entrada() -> str:
             break
         linhas.append(linha)
 
-    return "\n".join(linhas)
+    texto_juridico = "\n".join(linhas)
+    if not texto_juridico.strip():
+        raise ErroEntrada(
+            "Entrada vazia: cole uma cláusula ou trecho contratual antes de enviar."
+        )
+    return texto_juridico
 
 
 def preparar_solicitacao(
@@ -134,15 +199,22 @@ def apresentar_resultado(traducao: str) -> None:
 
 def main() -> int:
     """Orquestra o fluxo principal da aplicação CLI."""
-    config = carregar_configuracao()
-    texto_juridico = capturar_entrada()
-    url, headers, payload = preparar_solicitacao(config, texto_juridico)
+    try:
+        config = carregar_configuracao()
+        texto_juridico = capturar_entrada()
+        url, headers, payload = preparar_solicitacao(config, texto_juridico)
 
-    print("\nTraduzindo trecho...")
-    resposta = chamar_modelo(url, headers, payload, config.verify_ssl)
-    traducao = tratar_resposta(resposta)
-    apresentar_resultado(traducao)
-    return 0
+        print("\nTraduzindo trecho...")
+        resposta = chamar_modelo(url, headers, payload, config.verify_ssl)
+        traducao = tratar_resposta(resposta)
+        apresentar_resultado(traducao)
+        return 0
+    except ErroAplicacao as erro:
+        print(f"\n{erro}")
+        return 1
+    except KeyboardInterrupt:
+        print("\nOperação cancelada pelo usuário.")
+        return 130
 
 
 if __name__ == "__main__":
