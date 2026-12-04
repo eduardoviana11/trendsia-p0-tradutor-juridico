@@ -40,7 +40,7 @@ trendsia-p0-tradutor-juridico/
 3. `preparar_solicitacao()`: monta URL (`/api/chat`), cabeçalhos HTTP (incluindo `Authorization: Bearer` quando `LLM_API_KEY` está definida) e payload JSON.
 4. `chamar_modelo()`: envia a requisição `POST` com timeout padrão interno e converte falhas de rede, SSL e timeout em mensagens amigáveis.
 5. `tratar_resposta()`: valida status HTTP (`401`/`403`, `404`, `502`/`503`, `504`), JSON e estrutura `message.content`, bloqueando respostas vazias.
-6. `apresentar_resultado()`: exibe a tradução simplificada acompanhada do aviso legal obrigatório.
+6. `apresentar_resultado()`: exibe um card visual limpo com o resumo estruturado em 3 linhas rotuladas (`Na prática`, `Condições e custos`, `Ponto de atenção`) e o aviso legal obrigatório.
 
 Tecnologias utilizadas:
 
@@ -116,7 +116,9 @@ python main.py
 
 Cole o trecho contratual no terminal (suporta múltiplas linhas) e pressione **Enter** em uma linha vazia para enviar.
 
-### Exemplo de sucesso (cláusula fictícia validada com `qwen3.5:9b-q4_K_M`)
+### Exemplo de sucesso (formato estruturado da versão intermediária)
+
+> Nota: O exemplo abaixo utiliza uma cláusula fictícia e ilustra o formato estruturado em 3 linhas rotuladas exibido no terminal (validado contra o modelo `qwen3.5:9b-q4_K_M`).
 
 **Entrada:**
 
@@ -126,15 +128,18 @@ CLÁUSULA 8ª — DA RESCISÃO ANTECIPADA: O CONTRATANTE poderá resilir unilate
 
 *(seguido de `Enter` em linha vazia)*
 
-**Saída obtida na validação real:**
+**Saída esperada em card:**
 
 ```text
---- Tradução Simplificada ---
-Você pode cancelar o contrato sozinho, mas precisa avisar por escrito com antecedência mínima de 30 dias.
-Ao fazer isso, pagará uma multa de 20% sobre todo o valor das parcelas futuras que ainda estavam para vencer.
-Ou seja: é possível sair do negócio, mas pagando um custo proporcional ao quanto restava a ser quitado após a rescisão.
-
+================================================================
+  TRADUTOR DE JURIDIQUÊS — RESUMO SIMPLIFICADO
+----------------------------------------------------------------
+• Na prática: Você pode cancelar o contrato por conta própria antes do prazo final.
+• Condições e custos: É obrigatório avisar por escrito com 30 dias de antecedência e pagar multa de 20% sobre as parcelas restantes.
+• Ponto de atenção: O cancelamento antecipado gera uma multa proporcional a todo o saldo que ainda falta pagar.
+----------------------------------------------------------------
 Aviso: Esta tradução tem caráter meramente informacional e preliminar e não substitui orientação jurídica profissional.
+================================================================
 ```
 
 ### Exemplos de tratamento amigável de erros (sem stack trace cru)
