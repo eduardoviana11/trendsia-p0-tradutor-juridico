@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import os
+import re
 from typing import Any
 from urllib.parse import urlparse
 
@@ -14,12 +15,15 @@ PROMPT_SISTEMA = (
     "(\"juridiquês\") de contratos ou termos de uso para linguagem simples e "
     "acessível a uma pessoa comum, em português do Brasil.\n"
     "Regras obrigatórias:\n"
-    "1. Resuma a explicação em no máximo 3 linhas curtas e diretas.\n"
-    "2. Explique na prática direitos, deveres, cobranças, prazos, multas ou "
-    "riscos presentes no texto.\n"
+    "1. Responda exatamente em 3 linhas curtas e diretas, sem texto antes ou "
+    "depois e sem marcações Markdown (não use **, #, crases ou listas).\n"
+    "2. Use exatamente estes 3 rótulos, um por linha:\n"
+    "Na prática: <explique em linguagem simples o direito, dever ou regra principal do trecho>\n"
+    "Condições e custos: <explique prazos, valores, multas, cobranças ou exigências; se não houver no texto, escreva \"Não mencionados no trecho.\">\n"
+    "Ponto de atenção: <destaque o principal risco, impacto ou cuidado antes de aceitar>\n"
     "3. Não invente informações, valores ou cláusulas que não estejam no "
     "trecho fornecido.\n"
-    "4. Responda sem jargão jurídico e sem formatação excessiva."
+    "4. Escreva sem jargão jurídico."
 )
 
 AVISO_LEGAL = (
@@ -271,7 +275,14 @@ def tratar_resposta(resposta: requests.Response, config: ConfiguracaoLLM) -> str
             "Resposta inesperada do servidor LLM: campo 'message.content' ausente ou inválido."
         )
 
-    traducao = conteudo.strip()
+    linhas_limpas = []
+    for linha in conteudo.splitlines():
+        linha_limpa = linha.replace("**", "").strip()
+        linha_limpa = re.sub(r"^[-*•]+\s*", "", linha_limpa).strip()
+        if linha_limpa:
+            linhas_limpas.append(linha_limpa)
+
+    traducao = "\n".join(linhas_limpas)
     if not traducao:
         raise ErroRespostaInvalida(
             "O servidor LLM retornou uma resposta vazia. Tente novamente ou revise o trecho enviado."
@@ -280,10 +291,17 @@ def tratar_resposta(resposta: requests.Response, config: ConfiguracaoLLM) -> str
 
 
 def apresentar_resultado(traducao: str) -> None:
-    """Exibe a tradução simplificada acompanhada do aviso legal obrigatório."""
-    print("\n--- Tradução Simplificada ---")
-    print(traducao)
-    print(f"\n{AVISO_LEGAL}")
+    """Exibe o resumo estruturado em card visual com o aviso legal obrigatório."""
+    borda_dupla = "=" * 64
+    borda_simples = "-" * 64
+    print(f"\n{borda_dupla}")
+    print("  TRADUTOR DE JURIDIQUÊS — RESUMO SIMPLIFICADO")
+    print(borda_simples)
+    for linha in traducao.splitlines():
+        print(f"• {linha}")
+    print(borda_simples)
+    print(AVISO_LEGAL)
+    print(borda_dupla)
 
 
 def main() -> int:
