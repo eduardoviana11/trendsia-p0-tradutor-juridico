@@ -7,6 +7,8 @@ venv/
 env/
 .context/
 __pycache__/
+**/__pycache__/
 *.pyc
+**/*.pyc
 *.tar
 README.md
