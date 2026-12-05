@@ -24,23 +24,30 @@ Arquivos versionados na versão intermediária:
 
 ```text
 trendsia-p0-tradutor-juridico/
+├── src/
+│   ├── __init__.py   # Inicialização do pacote
+│   ├── cli.py        # Captura de entrada e apresentação do card no terminal
+│   ├── client.py     # Montagem do payload, chamada REST e tratamento de resposta
+│   ├── config.py     # Carregamento e validação das variáveis de ambiente
+│   └── exceptions.py # Exceções amigáveis de domínio (sem stack trace cru)
 ├── .dockerignore     # Exclusões do contexto de build Docker
 ├── .env.example      # Modelo de variáveis de ambiente (sem dados sensíveis)
 ├── .gitignore        # Exclusões do Git (.env, .venv/, cache Python, *.tar)
 ├── Dockerfile        # Imagem Python 3.12.7 com espera de disponibilidade do Ollama
-├── main.py           # CLI modularizada em funções e tratamento de erros amigável
+├── main.py           # Ponto de entrada e orquestração do fluxo CLI
 ├── README.md         # Documentação de instalação, configuração, uso e testes
 └── requirements.txt  # Dependências Python com versões fixadas
 ```
 
-### Separação de responsabilidades em `main.py`
+### Separação de responsabilidades entre os módulos
 
-1. `carregar_configuracao()`: carrega e valida variáveis do `.env` (`OLLAMA_HOST`, `OLLAMA_MODEL`, `LLM_VERIFY_SSL`, `LLM_REQUIRE_AUTH`, `LLM_API_KEY`) e configura a política SSL.
-2. `capturar_entrada()`: lê texto multilinha pelo terminal e bloqueia entradas vazias ou compostas apenas por espaços.
-3. `preparar_solicitacao()`: monta URL (`/api/chat`), cabeçalhos HTTP (incluindo `Authorization: Bearer` quando `LLM_API_KEY` está definida) e payload JSON.
-4. `chamar_modelo()`: envia a requisição `POST` com timeout padrão interno e converte falhas de rede, SSL e timeout em mensagens amigáveis.
-5. `tratar_resposta()`: valida status HTTP (`401`/`403`, `404`, `502`/`503`, `504`), JSON e estrutura `message.content`, bloqueando respostas vazias.
-6. `apresentar_resultado()`: exibe um card visual limpo com o resumo estruturado em 3 linhas rotuladas (`Na prática`, `Condições e custos`, `Ponto de atenção`) e o aviso legal obrigatório.
+1. **Carregamento da configuração (`src/config.py` — `carregar_configuracao()`):** carrega e valida variáveis do `.env` (`OLLAMA_HOST`, `OLLAMA_MODEL`, `LLM_VERIFY_SSL`, `LLM_REQUIRE_AUTH`, `LLM_API_KEY`) e configura a política SSL.
+2. **Captura da entrada (`src/cli.py` — `capturar_entrada()`):** lê texto multilinha pelo terminal (suportando modo interativo e pipe) e bloqueia entradas vazias ou compostas apenas por espaços.
+3. **Preparação da solicitação (`src/client.py` — `preparar_solicitacao()`):** monta URL (`/api/chat`), cabeçalhos HTTP (incluindo `Authorization: Bearer` quando `LLM_API_KEY` está definida) e payload JSON.
+4. **Chamada ao modelo (`src/client.py` — `chamar_modelo()`):** envia a requisição `POST` com timeout padrão interno e converte falhas de rede, SSL e timeout em mensagens amigáveis.
+5. **Tratamento da resposta (`src/client.py` — `tratar_resposta()`):** valida status HTTP (`401`/`403`, `404`, `502`/`503`, `504`), JSON e estrutura `message.content`, normalizando marcações e bloqueando respostas vazias.
+6. **Apresentação do resultado (`src/cli.py` — `apresentar_resultado()`):** exibe o card unificado com o trecho analisado, o resumo em 3 linhas rotuladas (`Na prática`, `Condições e custos`, `Ponto de atenção`) e o aviso legal obrigatório.
+7. **Exceções e orquestração (`src/exceptions.py` e `main.py`):** centralizam o tratamento controlado dos erros sem exibir stack trace cru.
 
 Tecnologias utilizadas:
 
@@ -116,9 +123,9 @@ python main.py
 
 Cole o trecho contratual no terminal (suporta múltiplas linhas) e pressione **Enter** em uma linha vazia para enviar.
 
-### Exemplo de sucesso (formato estruturado da versão intermediária)
+### Exemplo de sucesso (validação real com `qwen3.5:9b-q4_K_M`)
 
-> Nota: O exemplo abaixo utiliza uma cláusula fictícia e ilustra o formato estruturado em 3 linhas rotuladas exibido no terminal (validado contra o modelo `qwen3.5:9b-q4_K_M`).
+> Nota: O exemplo abaixo utiliza uma cláusula fictícia e apresenta a saída real obtida no container conectado ao servidor institucional (`https://llm-internal.softex:9001`).
 
 **Entrada:**
 
@@ -128,7 +135,7 @@ CLÁUSULA 8ª — DA RESCISÃO ANTECIPADA: O CONTRATANTE poderá resilir unilate
 
 *(seguido de `Enter` em linha vazia)*
 
-**Saída esperada em card:**
+**Saída real em card:**
 
 ```text
 ================================================================
@@ -138,9 +145,9 @@ Trecho analisado:
 CLÁUSULA 8ª — DA RESCISÃO ANTECIPADA: O CONTRATANTE poderá resilir unilateralmente o presente instrumento mediante comunicação prévia por escrito com antecedência mínima de 30 (trinta) dias, ficando sujeito à multa compensatória equivalente a 20% (vinte por cento) do saldo remanescente das parcelas vincendas.
 ----------------------------------------------------------------
 Resumo simplificado:
-• Na prática: Você pode cancelar o contrato por conta própria antes do prazo final.
-• Condições e custos: É obrigatório avisar por escrito com 30 dias de antecedência e pagar multa de 20% sobre as parcelas restantes.
-• Ponto de atenção: O cancelamento antecipado gera uma multa proporcional a todo o saldo que ainda falta pagar.
+• Na prática: Você pode encerrar o contrato enviando um aviso escrito com pelo menos 30 dias de antecedência antes da data final desejada.
+• Condições e custos: Para sair, você deve pagar uma multa de 20% sobre todas as parcelas futuras que ainda faltavam para serem pagas no contrato.
+• Ponto de atenção: Verifique os valores envolvidos, já que a multa corresponde a uma parte considerável do saldo total que ainda restava por pagar.
 ----------------------------------------------------------------
 Aviso: Esta tradução tem caráter meramente informacional e preliminar e não substitui orientação jurídica profissional.
 ================================================================
@@ -197,6 +204,46 @@ Para reduzir falhas `502`/`503`/`504` durante os 1–2 minutos iniciais de aquec
 | :--- | :--- | :--- |
 | **Testes reais** | Conectividade real na rede `llm-network` (ou Ollama local), verificação SSL (`LLM_VERIFY_SSL=false`), aquecimento do servidor institucional e qualidade da tradução em até 3 linhas com `qwen3.5:9b-q4_K_M`. | Execução real via container na plataforma Softex (`https://llm-internal.softex:9001`) ou `python main.py` com Ollama local ativo. |
 | **Testes simulados** | Bloqueio de entrada vazia, validação de `.env` ausente/inválido, credencial ausente/rejeitada (`401`/`403`), modelo ausente (`404`), indisponibilidade (`502`/`503`), timeout (`504` e timeout de cliente), erro de conexão/SSL e resposta JSON malformada ou vazia, sem exibir stack trace cru nem vazar `LLM_API_KEY`. | Execução local contra servidor HTTP temporário simulado (`http.server`) ou porta local fechada, sem chamadas reais ao LLM. |
+
+### Como reproduzir os cenários de erro e testes simulados
+
+> Todos os comandos abaixo validam apenas o comportamento local/simulado (sem chamar o LLM real). Os testes reais continuam sendo feitos contra o servidor Ollama institucional ou local.
+
+1. **Entrada vazia:** execute `python main.py` e pressione `Enter` imediatamente.
+   - *Esperado:* encerramento controlado com `Entrada vazia: cole uma cláusula ou trecho contratual antes de enviar.`
+
+2. **Configuração ausente ou inválida (sem editar o `.env`):**
+   - **Windows (PowerShell):**
+     ```powershell
+     $env:OLLAMA_HOST=""; python main.py
+     $env:OLLAMA_HOST="localhost:11434"; python main.py
+     Remove-Item Env:OLLAMA_HOST
+     ```
+   - **Linux/macOS:**
+     ```bash
+     OLLAMA_HOST="" python main.py
+     OLLAMA_HOST="localhost:11434" python main.py
+     ```
+
+3. **Credencial ausente (simulada):**
+   - Como o servidor Ollama institucional não exige autenticação, a aplicação suporta simular exigência de chave via `LLM_REQUIRE_AUTH=true`:
+   - **Windows (PowerShell):**
+     ```powershell
+     $env:LLM_REQUIRE_AUTH="true"; $env:LLM_API_KEY=""; python main.py
+     Remove-Item Env:LLM_REQUIRE_AUTH, Env:LLM_API_KEY
+     ```
+   - **Linux/macOS:**
+     ```bash
+     LLM_REQUIRE_AUTH=true LLM_API_KEY="" python main.py
+     ```
+   - *Esperado:* `Credencial obrigatória ausente. Configure LLM_API_KEY no arquivo .env.`
+
+4. **Credencial inválida (`401`), modelo não encontrado (`404`), indisponibilidade (`502`) ou resposta inválida (simulados via HTTP local):**
+   Suba um mock HTTP efêmero em um terminal alterando `STATUS` e `BODY` conforme o cenário desejado:
+   ```bash
+   python -c "import http.server, json; STATUS=401; BODY=json.dumps({'error':'unauthorized'}).encode(); H=type('H',(http.server.BaseHTTPRequestHandler,),{'do_POST':lambda s:(s.send_response(STATUS),s.send_header('Content-Type','application/json'),s.end_headers(),s.wfile.write(BODY))}); http.server.HTTPServer(('127.0.0.1',19999),H).serve_forever()"
+   ```
+   Em outro terminal, aponte `OLLAMA_HOST=http://127.0.0.1:19999` (e `LLM_API_KEY=chave-ficticia` no teste `401`) e execute `python main.py` com uma cláusula fictícia. Repita trocando `STATUS`/`BODY` para `404` (`{'error':"model 'x' not found"}`), `502` (`b'bad gateway'`) ou `200` com `b'{json-invalido'`.
 
 ---
 
